@@ -119,7 +119,7 @@ export default function LibraryPage() {
             {uploading ? (
               <>
                 <span className="spinner" />
-                מעלה...
+                מעלה ומנתח...
               </>
             ) : (
               <>
@@ -140,6 +140,39 @@ export default function LibraryPage() {
       {error && (
         <div className="mb-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
           {error}
+        </div>
+      )}
+
+      {/* Recommendation banner — shown once data is loaded */}
+      {!loading && (
+        <div className="mb-5 card p-4">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-sm font-medium text-gray-700">
+              כמות דוגמאות מומלצת לתוצאות מיטביות
+            </span>
+            <span
+              className={`text-sm font-semibold tabular-nums ${
+                examples.length >= 5 ? 'text-green-600' : 'text-amber-600'
+              }`}
+            >
+              {examples.length} / 5
+            </span>
+          </div>
+          <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ${
+                examples.length >= 5 ? 'bg-green-400' : 'bg-pink-400'
+              }`}
+              style={{ width: `${Math.min((examples.length / 5) * 100, 100)}%` }}
+            />
+          </div>
+          <p className="text-xs text-gray-500 mt-2">
+            {examples.length === 0
+              ? 'העלי לפחות דוגמה אחת כדי להתחיל'
+              : examples.length >= 5
+              ? 'מצוין — יש מספיק דוגמאות לקבלת תוצאות מיטביות'
+              : `עוד ${5 - examples.length} דוגמאות ישפרו משמעותית את התוצאות`}
+          </p>
         </div>
       )}
 

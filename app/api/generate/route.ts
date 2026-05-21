@@ -22,6 +22,15 @@ function buildGenerationPrompt(input: GenerationInput, examples: { content: stri
   if (input.personality?.trim())  lines.push(`אישיות וסגנון: ${input.personality.trim()}`);
   if (input.notes?.trim())        lines.push(`הערות נוספות: ${input.notes.trim()}`);
 
+  const lengthMap = {
+    short:  'קצר — כ-3 שורות בלבד',
+    medium: 'בינוני — כ-5 שורות',
+    long:   'ארוך — כ-8 שורות',
+  };
+  const lengthInstruction = input.lengthPreference
+    ? `- אורך הטקסט: ${lengthMap[input.lengthPreference]}`
+    : '- אורך הטקסט: התאם לפי אורך הדוגמאות שסופקו';
+
   return `אתה עוזר למורה לכיתה א' לכתוב טקסטים אישיים מסוג "ממני אליך" לתעודות סוף מחצית.
 
 להלן דוגמאות מסגנון הכתיבה של המורה:
@@ -36,23 +45,27 @@ ${lines.join('\n')}
 - אם לא סופקו תחומים לשיפור, אל תזכיר תחומים לשיפור בכלל
 - כתוב בעברית בלבד, ללא ניקוד
 - פנייה ישירה לילד/ה בהתאם למין
+${lengthInstruction}
 - החזר את הטקסט בלבד, ללא כותרות או הסברים`;
 }
 
 function buildNikudPrompt(text: string): string {
-  return `אתה מומחה בדקדוק עברי. עליך להוסיף ניקוד מלא לטקסט הבא.
+  return `אתה מומחה בדקדוק עברי. משימתך להוסיף ניקוד מלא לטקסט שיינתן לך.
+
+דוגמה לפלט הצפוי:
+קלט:  "ילד יקר, היית שמח ויצירתי השנה"
+פלט:  "יֶלֶד יָקָר, הָיִיתָ שָׂמֵחַ וְיוֹצֵר הַשָּׁנָה"
 
 כללים מחייבים:
-1. הוסף ניקוד (פַּתַּח, קָמַץ, חִירִיק, צֵרֵי, סֶגּוֹל, שׁוּרוּק, קִיבּוּץ, שְׁוָא וכד') לכל אות מתאימה
-2. אל תשנה שום מילה, סימן פיסוק, רווח או מבנה משפט
+1. הוסף ניקוד לכל אות שניתן לנקד — פַּתַּח, קָמַץ, חִירִיק, צֵרֵי, סֶגּוֹל, שׁוּרוּק, קִיבּוּץ, שְׁוָא, דָּגֵשׁ וכד'
+2. אל תשנה שום מילה, סימן פיסוק, רווח, שורה חדשה, או מבנה משפט
 3. החזר אך ורק את הטקסט עם הניקוד — ללא כותרת, ללא הסבר, ללא מרכאות, ללא שום דבר נוסף
-4. הטקסט חייב להיות זהה למקור בכל דבר מלבד הניקוד שנוסף
 
 הטקסט לניקוד:
 ${text}`;
 }
 
-// Hebrew vowel diacritics are U+05B0–U+05C7
+// Hebrew vowel diacritics U+05B0–U+05C7
 function hasNikud(text: string): boolean {
   return /[ְ-ׇ]/.test(text);
 }
@@ -93,18 +106,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Call 2: Add nikud. Retry once if the first attempt returns no vowel marks.
+    // Call 2: Add nikud. Retry up to 3 times using rawText each attempt.
     let finalText = rawText;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const nikudResult = await model.generateContent(buildNikudPrompt(finalText === rawText ? rawText : finalText));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const nikudResult = await model.generateContent(buildNikudPrompt(rawText));
       const candidate = nikudResult.response.text().trim();
       if (candidate && hasNikud(candidate)) {
         finalText = candidate;
         break;
-      }
-      // If first attempt returned something without nikud, try once more with original text
-      if (attempt === 0 && candidate) {
-        finalText = candidate; // keep it for the retry prompt
       }
     }
 

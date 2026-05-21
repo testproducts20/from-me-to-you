@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { GoogleGenerativeAI } from '@google/generative-ai';
 import { supabaseServer } from '@/lib/supabase-server';
+
+export const maxDuration = 30;
+
+const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+const MODEL = process.env.GEMINI_MODEL ?? 'gemini-3.1-flash-lite';
 
 // Strips non-Hebrew/non-ASCII characters (custom font encoding artifacts),
 // then deduplicates sentence-level repetitions caused by PDF paint-order issues.
@@ -89,13 +95,43 @@ export async function POST(req: NextRequest) {
       rawContent = result.value;
     }
 
-    const content = cleanExtractedText(rawContent);
+    let content = cleanExtractedText(rawContent);
 
     if (!content) {
       return NextResponse.json(
         { error: 'לא ניתן היה לחלץ טקסט עברי מהקובץ. ייתכן שהקובץ סרוק כתמונה.' },
         { status: 400 }
       );
+    }
+
+    // Use Gemini to fix extraction artifacts and recover the teacher's authentic text.
+    // PDF paint-order issues leave cut-off words, reversed phrases, and noise even after
+    // the regex clean; Gemini reconstructs the readable content while preserving voice.
+    try {
+      const model = genAI.getGenerativeModel({ model: MODEL });
+      const result = await model.generateContent(
+        `אתה עוזר בניקוי טקסטים שהופקו אוטומטית מ-PDF של מכתבי "ממני אליך" — מכתבים אישיים שמורה לכיתה א' כותבת לתלמידיה.
+
+הטקסט שלהלן הופק מ-PDF ועלול להכיל שגיאות מיצוי: מילים חתוכות, חזרות, טקסט הפוך, קטעי רעש.
+
+משימתך:
+1. זהה ושמור על כל המשפטים הקריאים והשלמים
+2. תקן מילים חתוכות לפי הקשר הסמוך
+3. הסר חזרות ורעש שאינו חלק מהטקסט המקורי
+4. אם יש טקסט הפוך (כתוב בסדר הפוך), תקן אותו
+5. שמור בדיוק על סגנון הכתיבה, המילים והביטויים של המורה
+
+החזר רק את הטקסט הנקי, ללא הסברים, ללא כותרות.
+
+הטקסט:
+${content}`
+      );
+      const refined = result.response.text().trim();
+      if (refined && (refined.match(/[א-ת]/g) ?? []).length >= 20) {
+        content = refined;
+      }
+    } catch {
+      // Fall back to the regex-cleaned content if Gemini is unavailable
     }
 
     const { data, error } = await supabaseServer

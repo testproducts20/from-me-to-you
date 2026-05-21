@@ -21,4 +21,5 @@ export interface GenerationInput {
   improvements?: string;
   personality?: string;
   notes?: string;
+  lengthPreference?: 'short' | 'medium' | 'long';
 }
